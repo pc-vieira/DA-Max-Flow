@@ -1,8 +1,19 @@
-//
-// Created by manaldo on 3/16/26.
-//
+#ifndef PARSER_H
+#define PARSER_H
 
-#ifndef DA_MAX_FLOW_PARSER_H
-#define DA_MAX_FLOW_PARSER_H
+#include <string>
+#include <vector>
+#include "DataTypes.h"
 
-#endif //DA_MAX_FLOW_PARSER_H
+class Parser {
+public:
+    static bool parseFile(const std::string& filename, 
+                          std::vector<Submission>& submissions, 
+                          std::vector<Reviewer>& reviewers, 
+                          Parameters& params);
+
+private:
+    static std::string trim(const std::string& str);
+};
+
+#endif
