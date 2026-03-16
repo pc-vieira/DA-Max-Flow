@@ -3,4 +3,6 @@ project(DA_Max_Flow)
 
 set(CMAKE_CXX_STANDARD 17)
 
-add_executable(DA_Max_Flow src/main.cpp)
+include_directories(include)
+
+add_executable(DA_Max_Flow src/main.cpp src/Parser.cpp)
