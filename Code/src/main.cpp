@@ -1,23 +1,20 @@
 #include <iostream>
 #include <string>
-#include "../include/Graph.h"
 #include <cstring>
 #include <sstream>
+#include <vector>
+
+#include "../include/Graph.h"
+#include "../include/DataTypes.h"
+#include "../include/Parser.h"
 
 void runInteractiveMenu();
 void runBatchMode(const std::string& inputFile, const std::string& riskFile);
 
-template <class T>
-void edmondsKarp(Graph<T> *g, int source, int target);
-
-template <class T>
-void augmentFlowAlongPath(Vertex<T> *s, Vertex<T> *t, double f);
-
-template <class T>
-double findMinResidualAlongPath(Vertex<T> *s, Vertex<T> *t);
-
-template <class T>
-bool findAugmentingPath(Graph<T> *g, Vertex<T> *s, Vertex<T> *t);
+template <class T> void edmondsKarp(Graph<T> *g, int source, int target);
+template <class T> void augmentFlowAlongPath(Vertex<T> *s, Vertex<T> *t, double f);
+template <class T> double findMinResidualAlongPath(Vertex<T> *s, Vertex<T> *t);
+template <class T> bool findAugmentingPath(Graph<T> *g, Vertex<T> *s, Vertex<T> *t);
 
 int main(int argc, char* argv[]) {
     if (argc >= 3 && std::strcmp(argv[1], "-b") == 0) {
@@ -42,39 +39,16 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    
-    Graph<int> myGraph;
-
-    for(int i = 1; i <= 6; i++)
-        myGraph.addVertex(i);
-
-    myGraph.addEdge(1, 2, 3);
-    myGraph.addEdge(1, 3, 2);
-    myGraph.addEdge(2, 5, 4);
-    myGraph.addEdge(2, 4, 3);
-    myGraph.addEdge(2, 3, 1);
-    myGraph.addEdge(3, 5, 2);
-    myGraph.addEdge(4, 6, 2);
-    myGraph.addEdge(5, 6, 3);
-
-    edmondsKarp(&myGraph, 1, 6);
-
-    std::stringstream ss;
-    for(auto v : myGraph.getVertexSet()) {
-        ss << v->getInfo() << "-> (";
-        for (const auto e : v->getAdj())
-            ss << (e->getDest())->getInfo() << "[Flow: " << e->getFlow() << "] ";
-        ss << ") || ";
-    }
-
-    std::cout << ss.str() << std::endl << std::endl;
-
     return 0;
 }
 
 void runInteractiveMenu() {
     bool running = true;
     int choice;
+
+    std::vector<Submission> submissions;
+    std::vector<Reviewer> reviewers;
+    Parameters params;
 
     while (running) {
         std::cout << "\n=== Scientific Conference Organization Tool ===\n";
@@ -95,11 +69,43 @@ void runInteractiveMenu() {
         }
 
         switch (choice) {
-            case 1:
-                std::cout << "-> (Placeholder) Loading data...\n";
+            case 1: {
+                std::string filename;
+                std::cout << "Enter the path to your dataset (e.g., ../data/input/dataset1.csv): ";
+                std::cin >> filename;
+
+                // Clear previous data if loading a new file
+                submissions.clear();
+                reviewers.clear();
+
+                if (Parser::parseFile(filename, submissions, reviewers, params)) {
+                    std::cout << "-> Successfully loaded data from " << filename << "!\n";
+                    std::cout << "   Found " << submissions.size() << " submissions and " << reviewers.size() << " reviewers.\n";
+                } else {
+                    std::cerr << "-> ERROR: Could not open or read file " << filename << ".\n";
+                    std::cerr << "   Make sure the path is correct relative to the executable.\n";
+                }
                 break;
+            }
             case 2:
-                std::cout << "-> (Placeholder) Viewing data...\n";
+                std::cout << "\n--- Viewing Loaded Data ---\n";
+                if (submissions.empty() && reviewers.empty()) {
+                    std::cout << "No data loaded yet. Please use option 1 first.\n";
+                } else {
+                    std::cout << "[Parameters]\n";
+                    std::cout << "Min Reviews per Submission: " << params.minReviewsPerSubmission << "\n";
+                    std::cout << "Max Reviews per Reviewer: " << params.maxReviewsPerReviewer << "\n\n";
+
+                    std::cout << "[Submissions (" << submissions.size() << ")]\n";
+                    for (const auto& sub : submissions) {
+                        std::cout << " - ID: " << sub.id << " | Title: " << sub.title << " | Primary Domain: " << sub.primaryDomain << "\n";
+                    }
+
+                    std::cout << "\n[Reviewers (" << reviewers.size() << ")]\n";
+                    for (const auto& rev : reviewers) {
+                        std::cout << " - ID: " << rev.id << " | Name: " << rev.name << " | Primary Expertise: " << rev.primaryExpertise << "\n";
+                    }
+                }
                 break;
             case 3:
                 std::cout << "-> (Placeholder) Running assignment...\n";
@@ -119,9 +125,24 @@ void runInteractiveMenu() {
 }
 
 void runBatchMode(const std::string& inputFile, const std::string& riskFile) {
-    std::cout << "-> (Placeholder) Reading input file: " << inputFile << "\n";
+    std::vector<Submission> submissions;
+    std::vector<Reviewer> reviewers;
+    Parameters params;
+
+    std::cout << "Reading input file: " << inputFile << "\n";
+
+    if (Parser::parseFile(inputFile, submissions, reviewers, params)) {
+        std::cout << "-> Data loaded successfully in batch mode!\n";
+        std::cout << "   Submissions: " << submissions.size() << " | Reviewers: " << reviewers.size() << "\n";
+
+        // Output file name from parameters
+        std::cout << "   Target output file: " << params.outputFileName << "\n";
+    } else {
+        std::cerr << "-> FATAL ERROR: Failed to load batch file.\n";
+    }
+
     if (!riskFile.empty()) {
-        std::cout << "-> (Placeholder) Risk analysis output will go to: " << riskFile << "\n";
+        std::cout << "Risk analysis output will go to: " << riskFile << "\n";
     }
 }
 
