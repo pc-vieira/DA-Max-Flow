@@ -1,253 +1,258 @@
 #include <iostream>
 #include <string>
 #include <cstring>
-#include <sstream>
 #include <vector>
+#include <algorithm>
 
 #include "../include/Graph.h"
 #include "../include/DataTypes.h"
 #include "../include/Parser.h"
+#include "../include/AssignmentSolver.h"
 
+// ─────────────────────────────────────────────────────────────────────────────
+//  Forward declarations
+// ─────────────────────────────────────────────────────────────────────────────
 void runInteractiveMenu();
-void runBatchMode(const std::string& inputFile, const std::string& riskFile);
+void runBatchMode(const std::string& inputFile, const std::string& outputOverride);
 
-template <class T> void edmondsKarp(Graph<T> *g, int source, int target);
-template <class T> void augmentFlowAlongPath(Vertex<T> *s, Vertex<T> *t, double f);
-template <class T> double findMinResidualAlongPath(Vertex<T> *s, Vertex<T> *t);
-template <class T> bool findAugmentingPath(Graph<T> *g, Vertex<T> *s, Vertex<T> *t);
+// ─────────────────────────────────────────────────────────────────────────────
+//  Helper: run the full pipeline on already-loaded data
+// ─────────────────────────────────────────────────────────────────────────────
+static void runPipeline(
+    const std::vector<Submission>& submissions,
+    const std::vector<Reviewer>&   reviewers,
+    const Parameters&              params,
+    const std::string&             outputFile,
+    bool                           verbose = true)
+{
+    if (submissions.empty() || reviewers.empty()) {
+        std::cerr << "No data to process.\n";
+        return;
+    }
 
+    // ── Step 1: generate assignments ──────────────────────────────────────
+    std::vector<MissingReview>  missing;
+    std::vector<Assignment>     assignments =
+        AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
+
+    if (verbose) {
+        if (missing.empty()) {
+            std::cout << "Assignment successful: " << assignments.size()
+                      << " review(s) assigned.\n";
+        } else {
+            std::cout << "Assignment INCOMPLETE — "
+                      << missing.size() << " submission(s) under-reviewed:\n";
+            for (const auto& mr : missing)
+                std::cout << "  SubmissionId=" << mr.submissionId
+                          << "  domain=" << mr.domain
+                          << "  missing=" << mr.count << "\n";
+        }
+    }
+
+    // ── Step 2: risk analysis ─────────────────────────────────────────────
+    std::vector<int> risky;
+    if (params.riskAnalysis == 1) {
+        risky = AssignmentSolver::riskAnalysis(submissions, reviewers, params, 1);
+        if (verbose) {
+            if (risky.empty())
+                std::cout << "Risk analysis (k=1): no risky reviewers found.\n";
+            else {
+                std::cout << "Risk analysis (k=1): " << risky.size()
+                          << " risky reviewer(s): ";
+                for (size_t i = 0; i < risky.size(); i++) {
+                    if (i) std::cout << ", ";
+                    std::cout << risky[i];
+                }
+                std::cout << "\n";
+            }
+        }
+    } else if (params.riskAnalysis > 1) {
+        // k > 1: outline only — not fully implemented
+        if (verbose)
+            std::cout << "Risk analysis k=" << params.riskAnalysis
+                      << " is outlined but not yet fully implemented.\n";
+    }
+
+    // ── Step 3: write output ──────────────────────────────────────────────
+    if (params.generateAssignments > 0 || params.riskAnalysis > 0) {
+        AssignmentSolver::writeOutput(outputFile, assignments, missing, params, risky);
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  main
+// ─────────────────────────────────────────────────────────────────────────────
 int main(int argc, char* argv[]) {
     if (argc >= 3 && std::strcmp(argv[1], "-b") == 0) {
-        std::string inputFile = argv[2];
-        std::string riskFile = "";
-
-        if (argc >= 4) {
-            riskFile = argv[3];
-        }
-
+        // Batch mode:  ./myProg -b input.csv [output.csv]
+        std::string inputFile      = argv[2];
+        std::string outputOverride = (argc >= 4) ? argv[3] : "";
         std::cout << "Starting in Batch Mode...\n";
-        runBatchMode(inputFile, riskFile);
-    }
-    else if (argc == 1) {
+        runBatchMode(inputFile, outputOverride);
+    } else if (argc == 1) {
         std::cout << "Starting Interactive Mode...\n";
         runInteractiveMenu();
-    }
-    else {
-        std::cerr << "Error: Invalid command line arguments.\n";
-        std::cerr << "Usage for batch mode: " << argv[0] << " -b <input.csv> [risk.csv]\n";
-        std::cerr << "Usage for interactive mode: " << argv[0] << "\n";
+    } else {
+        std::cerr << "Usage:\n"
+                  << "  Interactive:  " << argv[0] << "\n"
+                  << "  Batch:        " << argv[0] << " -b <input.csv> [output.csv]\n";
         return 1;
     }
-
     return 0;
 }
 
+// ─────────────────────────────────────────────────────────────────────────────
+//  Interactive menu
+// ─────────────────────────────────────────────────────────────────────────────
 void runInteractiveMenu() {
-    bool running = true;
-    int choice;
-
     std::vector<Submission> submissions;
-    std::vector<Reviewer> reviewers;
-    Parameters params;
+    std::vector<Reviewer>   reviewers;
+    Parameters              params;
+    bool                    dataLoaded = false;
 
-    while (running) {
-        std::cout << "\n=== Scientific Conference Organization Tool ===\n";
-        std::cout << "1. Load Data (CSV)\n";
-        std::cout << "2. View Data\n";
-        std::cout << "3. Run Review Assignment\n";
-        std::cout << "4. Run Risk Analysis\n";
-        std::cout << "0. Exit\n";
-        std::cout << "Enter your choice: ";
+    while (true) {
+        std::cout << "\n=== Scientific Conference Organization Tool ===\n"
+                  << "1. Load dataset (CSV)\n"
+                  << "2. View loaded data\n"
+                  << "3. Run review assignment\n"
+                  << "4. Run risk analysis\n"
+                  << "5. Run full pipeline (assignment + risk)\n"
+                  << "0. Exit\n"
+                  << "Choice: ";
 
+        int choice = -1;
         std::cin >> choice;
-
         if (std::cin.fail()) {
             std::cin.clear();
             std::cin.ignore(10000, '\n');
-            std::cerr << "Invalid input. Please enter a number.\n";
+            std::cerr << "Invalid input.\n";
             continue;
         }
 
         switch (choice) {
-            case 1: {
-                std::string filename;
-                std::cout << "Enter the path to your dataset (e.g., ../data/input/dataset1.csv): ";
-                std::cin >> filename;
+        // ── Load ──────────────────────────────────────────────────────────
+        case 1: {
+            std::string filename;
+            std::cout << "Enter path to CSV file: ";
+            std::cin >> filename;
 
-                // Clear previous data if loading a new file
-                submissions.clear();
-                reviewers.clear();
+            submissions.clear();
+            reviewers.clear();
+            dataLoaded = false;
 
-                if (Parser::parseFile(filename, submissions, reviewers, params)) {
-                    std::cout << "-> Successfully loaded data from " << filename << "!\n";
-                    std::cout << "   Found " << submissions.size() << " submissions and " << reviewers.size() << " reviewers.\n";
-                } else {
-                    std::cerr << "-> ERROR: Could not open or read file " << filename << ".\n";
-                    std::cerr << "   Make sure the path is correct relative to the executable.\n";
-                }
-                break;
+            if (Parser::parseFile(filename, submissions, reviewers, params)) {
+                dataLoaded = true;
+                std::cout << "Loaded " << submissions.size() << " submission(s) and "
+                          << reviewers.size() << " reviewer(s).\n";
+            } else {
+                std::cerr << "ERROR: could not read '" << filename << "'.\n";
             }
-            case 2:
-                std::cout << "\n--- Viewing Loaded Data ---\n";
-                if (submissions.empty() && reviewers.empty()) {
-                    std::cout << "No data loaded yet. Please use option 1 first.\n";
-                } else {
-                    std::cout << "[Parameters]\n";
-                    std::cout << "Min Reviews per Submission: " << params.minReviewsPerSubmission << "\n";
-                    std::cout << "Max Reviews per Reviewer: " << params.maxReviewsPerReviewer << "\n\n";
+            break;
+        }
 
-                    std::cout << "[Submissions (" << submissions.size() << ")]\n";
-                    for (const auto& sub : submissions) {
-                        std::cout << " - ID: " << sub.id << " | Title: " << sub.title << " | Primary Domain: " << sub.primaryDomain << "\n";
-                    }
+        // ── View ──────────────────────────────────────────────────────────
+        case 2:
+            if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
 
-                    std::cout << "\n[Reviewers (" << reviewers.size() << ")]\n";
-                    for (const auto& rev : reviewers) {
-                        std::cout << " - ID: " << rev.id << " | Name: " << rev.name << " | Primary Expertise: " << rev.primaryExpertise << "\n";
-                    }
+            std::cout << "\n[Parameters]\n"
+                      << "  MinReviewsPerSubmission : " << params.minReviewsPerSubmission << "\n"
+                      << "  MaxReviewsPerReviewer   : " << params.maxReviewsPerReviewer << "\n"
+                      << "  GenerateAssignments     : " << params.generateAssignments << "\n"
+                      << "  RiskAnalysis            : " << params.riskAnalysis << "\n"
+                      << "  OutputFileName          : " << params.outputFileName << "\n";
+
+            std::cout << "\n[Submissions (" << submissions.size() << ")]\n";
+            for (const auto& s : submissions)
+                std::cout << "  ID=" << s.id << "  primary=" << s.primaryDomain
+                          << "  secondary=" << (s.secondaryDomain > 0 ? std::to_string(s.secondaryDomain) : "none")
+                          << "  \"" << s.title << "\"\n";
+
+            std::cout << "\n[Reviewers (" << reviewers.size() << ")]\n";
+            for (const auto& r : reviewers)
+                std::cout << "  ID=" << r.id << "  primary=" << r.primaryExpertise
+                          << "  secondary=" << (r.secondaryExpertise > 0 ? std::to_string(r.secondaryExpertise) : "none")
+                          << "  " << r.name << "\n";
+            break;
+
+        // ── Assignment only ───────────────────────────────────────────────
+        case 3: {
+            if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
+
+            std::vector<MissingReview> missing;
+            auto assignments =
+                AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
+
+            if (missing.empty()) {
+                std::cout << "Assignment successful (" << assignments.size() << " reviews).\n";
+                for (const auto& a : assignments)
+                    std::cout << "  Sub " << a.submissionId
+                              << " → Rev " << a.reviewerId
+                              << "  (domain " << a.matchDomain << ")\n";
+            } else {
+                std::cout << "Assignment INCOMPLETE:\n";
+                for (const auto& mr : missing)
+                    std::cout << "  Sub " << mr.submissionId
+                              << " still needs " << mr.count
+                              << " reviewer(s) with domain " << mr.domain << "\n";
+            }
+            break;
+        }
+
+        // ── Risk analysis only ────────────────────────────────────────────
+        case 4: {
+            if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
+            if (params.riskAnalysis <= 0) {
+                std::cout << "RiskAnalysis parameter is 0 — nothing to do.\n"; break;
+            }
+            auto risky = AssignmentSolver::riskAnalysis(
+                submissions, reviewers, params, params.riskAnalysis);
+            if (risky.empty())
+                std::cout << "No risky reviewers found for k=" << params.riskAnalysis << ".\n";
+            else {
+                std::cout << "Risky reviewers (k=" << params.riskAnalysis << "): ";
+                for (size_t i = 0; i < risky.size(); i++) {
+                    if (i) std::cout << ", ";
+                    std::cout << risky[i];
                 }
-                break;
-            case 3:
-                std::cout << "-> (Placeholder) Running assignment...\n";
-                break;
-            case 4:
-                std::cout << "-> (Placeholder) Running risk analysis...\n";
-                break;
-            case 0:
-                std::cout << "Exiting program. Goodbye!\n";
-                running = false;
-                break;
-            default:
-                std::cerr << "Invalid option. Please try again.\n";
-                break;
+                std::cout << "\n";
+            }
+            break;
+        }
+
+        // ── Full pipeline ──────────────────────────────────────────────────
+        case 5:
+            if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
+            runPipeline(submissions, reviewers, params, params.outputFileName, true);
+            break;
+
+        case 0:
+            std::cout << "Goodbye!\n";
+            return;
+
+        default:
+            std::cerr << "Invalid option.\n";
         }
     }
 }
 
-void runBatchMode(const std::string& inputFile, const std::string& riskFile) {
+// ─────────────────────────────────────────────────────────────────────────────
+//  Batch mode
+// ─────────────────────────────────────────────────────────────────────────────
+void runBatchMode(const std::string& inputFile, const std::string& outputOverride) {
     std::vector<Submission> submissions;
-    std::vector<Reviewer> reviewers;
-    Parameters params;
+    std::vector<Reviewer>   reviewers;
+    Parameters              params;
 
-    std::cout << "Reading input file: " << inputFile << "\n";
-
-    if (Parser::parseFile(inputFile, submissions, reviewers, params)) {
-        std::cout << "-> Data loaded successfully in batch mode!\n";
-        std::cout << "   Submissions: " << submissions.size() << " | Reviewers: " << reviewers.size() << "\n";
-
-        // Output file name from parameters
-        std::cout << "   Target output file: " << params.outputFileName << "\n";
-    } else {
-        std::cerr << "-> FATAL ERROR: Failed to load batch file.\n";
+    if (!Parser::parseFile(inputFile, submissions, reviewers, params)) {
+        std::cerr << "FATAL: could not read input file '" << inputFile << "'.\n";
+        return;
     }
 
-    if (!riskFile.empty()) {
-        std::cout << "Risk analysis output will go to: " << riskFile << "\n";
-    }
-}
+    std::cout << "Loaded " << submissions.size() << " submission(s), "
+              << reviewers.size() << " reviewer(s).\n";
 
-// Main function implementing the Edmonds-Karp algorithm
-template <class T>
-void edmondsKarp(Graph<T> *g, int source, int target) {
-    // Find source and target vertices in the graph
-    Vertex<T>* s = g->findVertex(source);
-    Vertex<T>* t = g->findVertex(target);
+    // Command-line output filename overrides the one in the CSV
+    std::string outFile = outputOverride.empty() ? params.outputFileName : outputOverride;
 
-    if (s == nullptr || t == nullptr || s == t) return;
-
-    for (auto v : g->getVertexSet()) {
-        for (auto e : v->getAdj()) {
-            e->setFlow(0);
-        }
-    }
-
-    while (findAugmentingPath(g, s, t)) {
-        double r = findMinResidualAlongPath(s, t);
-        augmentFlowAlongPath(s, t, r);
-    }
-
-}
-
-// Function to augment flow along the augmenting path with the given flow value
-template <class T>
-void augmentFlowAlongPath(Vertex<T> *s, Vertex<T> *t, double f) {
-    // Traverse the augmenting path and update the flow values accordingly
-
-    auto v = t;
-
-    while (v != s) {
-        auto e = v->getPath();
-        if (e->getDest() == v) {
-            e->setFlow(e->getFlow() + f);
-            v = e->getOrig();
-        } else {
-            e->setFlow(e->getFlow() - f);
-            v = e->getDest();
-        }
-    }
-}
-
-// Function to find the minimum residual capacity along the augmenting path
-template <class T>
-double findMinResidualAlongPath(Vertex<T> *s, Vertex<T> *t) {
-    double f = INF;
-
-    auto v = t;
-    double r;
-
-    while (v != s) {
-        auto e = v->getPath();
-        if (e->getDest() == v) {
-            r = e->getWeight() - e->getFlow();
-            v = e->getOrig();
-        } else {
-            r = e->getFlow();
-            v = e->getDest();
-        }
-        if (r < f) f = r;
-    }
-
-    return f;
-}
-
-// Function to find an augmenting path using Breadth-First Search
-template <class T>
-bool findAugmentingPath(Graph<T> *g, Vertex<T> *s, Vertex<T> *t) {
-    // Mark all vertices as not visited
-    for(auto v : g->getVertexSet()) {
-        v->setVisited(false);
-        v->setPath(nullptr);
-    }
-
-    std::queue<Vertex<T>*> q;
-    q.push(s);
-    s->setVisited(true);
-
-    while (!q.empty() && !t->isVisited()) {
-        auto v = q.front();
-        q.pop();
-        for (auto e : v->getAdj()) {
-            auto u = e->getDest();
-            double residual = e->getWeight() - e->getFlow();
-            if (!u->isVisited() && residual > 0) {
-                u->setVisited(true);
-                u->setPath(e);
-                if (u == t) break;
-                q.push(u);
-            }
-        }
-        for (auto e : v->getIncoming()) {
-            auto u = e->getOrig();
-            double residual = e->getFlow();
-            if (!u->isVisited() && residual > 0) {
-                u->setVisited(true);
-                u->setPath(e);
-                if (u == t) break;
-                q.push(u);
-            }
-        }
-    }
-
-    // Return true if a path to the target is found, false otherwise
-    return t->isVisited();
+    runPipeline(submissions, reviewers, params, outFile, /*verbose=*/true);
 }
