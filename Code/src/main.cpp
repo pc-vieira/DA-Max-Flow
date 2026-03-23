@@ -8,6 +8,15 @@
 #include "../include/DataTypes.h"
 #include "../include/Parser.h"
 
+// Constants to prevent ID collisions in the Graph
+const int SOURCE_NODE = 0;
+const int SINK_NODE = 999999;
+const int REVIEWER_OFFSET = 10000; // E.g., Reviewer 1 becomes node 10001
+
+// Function prototype
+void buildNetworkFlowGraph(Graph<int>& g, const std::vector<Submission>& subs,
+                           const std::vector<Reviewer>& revs, const Parameters& params);
+
 void runInteractiveMenu();
 void runBatchMode(const std::string& inputFile, const std::string& riskFile);
 
@@ -107,9 +116,56 @@ void runInteractiveMenu() {
                     }
                 }
                 break;
-            case 3:
-                std::cout << "-> (Placeholder) Running assignment...\n";
+            case 3: {
+                std::cout << "\n--- Running Review Assignment (Max-Flow) ---\n";
+                if (submissions.empty() || reviewers.empty()) {
+                    std::cout << "Error: No data loaded. Please use Option 1 first.\n";
+                    break;
+                }
+
+                // 1. Create the empty graph
+                Graph<int> reviewGraph;
+
+                // 2. Build the network using the parsed data
+                std::cout << "Building Network Flow Graph...\n";
+                buildNetworkFlowGraph(reviewGraph, submissions, reviewers, params);
+
+                // 3. Run Edmonds-Karp Max-Flow algorithm
+                std::cout << "Running Edmonds-Karp algorithm...\n";
+                edmondsKarp(&reviewGraph, SOURCE_NODE, SINK_NODE);
+
+                // 4. Extract and print the results
+                std::cout << "\n=== Final Review Assignments ===\n";
+                int totalAssignments = 0;
+
+                // Loop through all submissions
+                for (const auto& sub : submissions) {
+                    Vertex<int>* subNode = reviewGraph.findVertex(sub.id);
+                    if (subNode != nullptr) {
+                        std::cout << "Submission " << sub.id << " ('" << sub.title << "') assigned to:\n";
+                        int reviewsForThisPaper = 0;
+
+                        // Check all edges going out from this submission
+                        for (auto edge : subNode->getAdj()) {
+                            // If the flow is 1, the algorithm assigned this reviewer!
+                            if (edge->getFlow() == 1) {
+                                // Subtract the offset to get the real Reviewer ID back
+                                int realRevId = edge->getDest()->getInfo() - REVIEWER_OFFSET;
+                                std::cout << "  -> Reviewer " << realRevId << "\n";
+                                totalAssignments++;
+                                reviewsForThisPaper++;
+                            }
+                        }
+
+                        if (reviewsForThisPaper == 0) {
+                            std::cout << "  -> [WARNING: No reviewers assigned!]\n";
+                        }
+                    }
+                }
+
+                std::cout << "\nTotal reviews assigned across all papers: " << totalAssignments << "\n";
                 break;
+            }
             case 4:
                 std::cout << "-> (Placeholder) Running risk analysis...\n";
                 break;
@@ -143,6 +199,40 @@ void runBatchMode(const std::string& inputFile, const std::string& riskFile) {
 
     if (!riskFile.empty()) {
         std::cout << "Risk analysis output will go to: " << riskFile << "\n";
+    }
+}
+
+void buildNetworkFlowGraph(Graph<int>& g, const std::vector<Submission>& subs,
+                           const std::vector<Reviewer>& revs, const Parameters& params) {
+
+    // 1. Create the Super-Source and Super-Sink nodes
+    g.addVertex(SOURCE_NODE);
+    g.addVertex(SINK_NODE);
+
+    // 2. Add Submissions and connect: Source -> Submission
+    for (const auto& sub : subs) {
+        g.addVertex(sub.id);
+        // Capacity = Minimum reviews required per submission
+        g.addEdge(SOURCE_NODE, sub.id, params.minReviewsPerSubmission);
+    }
+
+    // 3. Add Reviewers and connect: Reviewer -> Sink
+    for (const auto& rev : revs) {
+        int graphRevId = rev.id + REVIEWER_OFFSET;
+        g.addVertex(graphRevId);
+        // Capacity = Maximum reviews allowed per reviewer
+        g.addEdge(graphRevId, SINK_NODE, params.maxReviewsPerReviewer);
+    }
+
+    // 4. Connect Submissions -> Reviewers (Task 2.1 only uses Primary Domains)
+    for (const auto& sub : subs) {
+        for (const auto& rev : revs) {
+            // If the paper's domain matches the reviewer's expertise
+            if (sub.primaryDomain == rev.primaryExpertise) {
+                // Add an edge with a capacity of 1
+                g.addEdge(sub.id, rev.id + REVIEWER_OFFSET, 1);
+            }
+        }
     }
 }
 
