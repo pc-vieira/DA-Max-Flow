@@ -2,6 +2,15 @@
 #include <fstream>
 #include <sstream>
 
+/**
+ * @brief Strips leading/trailing whitespace and quote characters from a string.
+ *
+ * Used to normalise tokens after splitting on commas, and to normalise
+ * full lines before section-header detection.
+ *
+ * @param str  The raw string to trim.
+ * @return     The trimmed string, or an empty string if str is all whitespace.
+ */
 std::string Parser::trim(const std::string& str) {
     size_t first = str.find_first_not_of(" \t\r\n\"");
     if (first == std::string::npos) return "";
@@ -9,6 +18,29 @@ std::string Parser::trim(const std::string& str) {
     return str.substr(first, last - first + 1);
 }
 
+/**
+ * @brief Parses a structured CSV input file into submissions, reviewers, and parameters.
+ *
+ * The file is divided into four sections delimited by #-prefixed headers:
+ * #Submissions, #Reviewers, #Parameters, and #Control. Within each section,
+ * fields are comma-separated and anything after a # on a data line is treated
+ * as a comment and ignored.
+ *
+ * Fields parsed per section:
+ * - Submissions: id, title, authors, email, primaryDomain, [secondaryDomain]
+ * - Reviewers:   id, name, email, primaryExpertise, [secondaryExpertise]
+ * - Parameters / Control: key-value pairs for MinReviewsPerSubmission,
+ *   MaxReviewsPerReviewer, GenerateAssignments, RiskAnalysis, OutputFileName.
+ *   Other keys (e.g. PrimaryReviewerExpertise) are silently ignored.
+ *
+ * @complexity O(L) where L is the number of lines in the file.
+ *
+ * @param filename     Path to the input CSV file.
+ * @param submissions  Output vector populated with parsed Submission records.
+ * @param reviewers    Output vector populated with parsed Reviewer records.
+ * @param params       Output struct populated with parsed Parameters.
+ * @return true if the file was opened and parsed successfully, false otherwise.
+ */
 bool Parser::parseFile(const std::string& filename,
                        std::vector<Submission>& submissions,
                        std::vector<Reviewer>&   reviewers,
@@ -24,20 +56,17 @@ bool Parser::parseFile(const std::string& filename,
         std::string t = trim(line);
         if (t.empty()) continue;
 
-        // Section headers
         if (t.find("#Submissions") == 0) { section = "Submissions"; continue; }
         if (t.find("#Reviewers")   == 0) { section = "Reviewers";   continue; }
         if (t.find("#Parameters")  == 0) { section = "Parameters";  continue; }
         if (t.find("#Control")     == 0) { section = "Control";     continue; }
 
-        // Strip inline comments
         size_t hash = line.find('#');
         if (hash != std::string::npos)
             line = line.substr(0, hash);
         line = trim(line);
         if (line.empty()) continue;
 
-        // Tokenise on comma
         std::stringstream ss(line);
         std::string token;
         std::vector<std::string> tokens;
@@ -46,21 +75,21 @@ bool Parser::parseFile(const std::string& filename,
 
         if (section == "Submissions" && tokens.size() >= 5) {
             Submission sub;
-            sub.id            = std::stoi(tokens[0]);
-            sub.title         = tokens[1];
-            sub.authors       = tokens[2];
-            sub.email         = tokens[3];
-            sub.primaryDomain = std::stoi(tokens[4]);
+            sub.id              = std::stoi(tokens[0]);
+            sub.title           = tokens[1];
+            sub.authors         = tokens[2];
+            sub.email           = tokens[3];
+            sub.primaryDomain   = std::stoi(tokens[4]);
             sub.secondaryDomain = (tokens.size() > 5 && !tokens[5].empty())
                                   ? std::stoi(tokens[5]) : -1;
             submissions.push_back(sub);
 
         } else if (section == "Reviewers" && tokens.size() >= 4) {
             Reviewer rev;
-            rev.id               = std::stoi(tokens[0]);
-            rev.name             = tokens[1];
-            rev.email            = tokens[2];
-            rev.primaryExpertise = std::stoi(tokens[3]);
+            rev.id                 = std::stoi(tokens[0]);
+            rev.name               = tokens[1];
+            rev.email              = tokens[2];
+            rev.primaryExpertise   = std::stoi(tokens[3]);
             rev.secondaryExpertise = (tokens.size() > 4 && !tokens[4].empty())
                                      ? std::stoi(tokens[4]) : -1;
             reviewers.push_back(rev);
@@ -74,9 +103,6 @@ bool Parser::parseFile(const std::string& filename,
             else if (key == "GenerateAssignments")     params.generateAssignments     = std::stoi(val);
             else if (key == "RiskAnalysis")            params.riskAnalysis            = std::stoi(val);
             else if (key == "OutputFileName")          params.outputFileName          = val;
-            // PrimaryReviewerExpertise, SecondaryReviewerExpertise,
-            // PrimarySubmissionDomain, SecondarySubmissionDomain are accepted
-            // in the input format but not used by the algorithm; silently ignored.
         }
     }
 

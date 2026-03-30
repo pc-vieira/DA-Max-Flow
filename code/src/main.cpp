@@ -8,34 +8,34 @@
 #include "Parser.h"
 #include "AssignmentSolver.h"
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Forward declarations
-// ─────────────────────────────────────────────────────────────────────────────
 void runInteractiveMenu();
 void runBatchMode(const std::string& inputFile, const std::string& outputOverride);
 
+/**
+ * @brief Prints the review assignment results to standard output, grouped by submission.
+ *
+ * For each submission, lists every assigned reviewer and the matched domain.
+ * If a submission received no reviewers, a warning line is printed instead.
+ * If the assignment is incomplete, a deficit summary is appended at the end.
+ *
+ * @param submissions  The full list of submissions (used for ordering and titles).
+ * @param assignments  The assignment pairs produced by AssignmentSolver.
+ * @param missing      Submissions that did not receive the required number of reviewers.
+ */
 static void printAssignmentsToTerminal(
-    const std::vector<Submission>&  submissions,
-    const std::vector<Assignment>&  assignments,
+    const std::vector<Submission>&    submissions,
+    const std::vector<Assignment>&    assignments,
     const std::vector<MissingReview>& missing)
 {
-    // Index assignments by submissionId for fast lookup
     std::map<int, std::vector<const Assignment*>> bySubmission;
     for (const auto& a : assignments)
         bySubmission[a.submissionId].push_back(&a);
 
-    // Build a title lookup from the submissions list
-    std::map<int, std::string> titleOf;
-    for (const auto& s : submissions)
-        titleOf[s.id] = s.title;
-
     std::cout << "\n=== Final Review Assignments ===\n";
 
-    int totalAssignments = 0;
-
+    int total = 0;
     for (const auto& sub : submissions) {
-        std::cout << "Submission " << sub.id
-                  << " ('" << sub.title << "') assigned to:\n";
+        std::cout << "Submission " << sub.id << " ('" << sub.title << "') assigned to:\n";
 
         auto it = bySubmission.find(sub.id);
         if (it == bySubmission.end() || it->second.empty()) {
@@ -44,15 +44,13 @@ static void printAssignmentsToTerminal(
             for (const auto* a : it->second) {
                 std::cout << "  -> Reviewer " << a->reviewerId
                           << "  (domain " << a->matchDomain << ")\n";
-                totalAssignments++;
+                total++;
             }
         }
     }
 
-    std::cout << "\nTotal reviews assigned across all papers: "
-              << totalAssignments << "\n";
+    std::cout << "\nTotal reviews assigned across all papers: " << total << "\n";
 
-    // If the assignment was incomplete, also list what is still missing
     if (!missing.empty()) {
         std::cout << "\n[WARNING] Assignment INCOMPLETE — missing reviews:\n";
         for (const auto& mr : missing)
@@ -62,9 +60,16 @@ static void printAssignmentsToTerminal(
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  printRiskToTerminal
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * @brief Prints the risk analysis results to standard output.
+ *
+ * Lists every reviewer whose removal makes a full assignment impossible.
+ * If no risky reviewers exist, confirms that the assignment is resilient
+ * to the absence of any k reviewers.
+ *
+ * @param risky  Sorted list of critical reviewer IDs.
+ * @param k      The number of simultaneous absences that were tested.
+ */
 static void printRiskToTerminal(const std::vector<int>& risky, int k)
 {
     std::cout << "\n=== Risk Analysis (k=" << k << ") ===\n";
@@ -79,9 +84,21 @@ static void printRiskToTerminal(const std::vector<int>& risky, int k)
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Helper: run the full pipeline on already-loaded data
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * @brief Executes the full assignment and risk-analysis pipeline.
+ *
+ * Calls AssignmentSolver::generateAssignments, then (if requested)
+ * AssignmentSolver::riskAnalysis, then writes all results to the output file.
+ *
+ * @complexity O(M × V²E) with risk analysis (k=1), O(V²E) without.
+ *             V = N + M + 2,  E = N + N×M + M.
+ *
+ * @param submissions  Parsed list of paper submissions.
+ * @param reviewers    Parsed list of reviewers.
+ * @param params       Problem parameters (mode, limits, flags).
+ * @param outputFile   Path of the CSV file to write results to.
+ * @param verbose      If true, also prints results to standard output.
+ */
 static void runPipeline(
     const std::vector<Submission>& submissions,
     const std::vector<Reviewer>&   reviewers,
@@ -94,7 +111,6 @@ static void runPipeline(
         return;
     }
 
-    // ── Step 1: generate assignments ──────────────────────────────────────
     std::vector<MissingReview> missing;
     std::vector<Assignment>    assignments =
         AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
@@ -102,7 +118,6 @@ static void runPipeline(
     if (verbose)
         printAssignmentsToTerminal(submissions, assignments, missing);
 
-    // ── Step 2: risk analysis ─────────────────────────────────────────────
     std::vector<int> risky;
     if (params.riskAnalysis == 1) {
         risky = AssignmentSolver::riskAnalysis(submissions, reviewers, params, 1);
@@ -114,17 +129,22 @@ static void runPipeline(
                       << " is outlined but not yet fully implemented.\n";
     }
 
-    // ── Step 3: write output file ─────────────────────────────────────────
     if (params.generateAssignments > 0 || params.riskAnalysis > 0)
         AssignmentSolver::writeOutput(outputFile, assignments, missing, params, risky);
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  main
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * @brief Program entry point. Routes to interactive or batch mode.
+ *
+ * Interactive mode: no arguments.
+ * Batch mode:       -b <input.csv> [output.csv]
+ *
+ * @param argc  Argument count.
+ * @param argv  Argument vector.
+ * @return 0 on success, 1 on invalid arguments.
+ */
 int main(int argc, char* argv[]) {
     if (argc >= 3 && std::strcmp(argv[1], "-b") == 0) {
-        // Batch mode:  ./myProg -b input.csv [output.csv]
         std::string inputFile      = argv[2];
         std::string outputOverride = (argc >= 4) ? argv[3] : "";
         std::cout << "Starting in Batch Mode...\n";
@@ -141,9 +161,12 @@ int main(int argc, char* argv[]) {
     return 0;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Interactive menu
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * @brief Runs the tool in interactive mode via a numbered menu.
+ *
+ * Keeps parsed data in memory across menu selections so the user can load
+ * once and run multiple operations without reloading the file.
+ */
 void runInteractiveMenu() {
     std::vector<Submission> submissions;
     std::vector<Reviewer>   reviewers;
@@ -170,7 +193,6 @@ void runInteractiveMenu() {
         }
 
         switch (choice) {
-        // ── Load ──────────────────────────────────────────────────────────
         case 1: {
             std::string filename;
             std::cout << "Enter path to CSV file: ";
@@ -190,7 +212,6 @@ void runInteractiveMenu() {
             break;
         }
 
-        // ── View ──────────────────────────────────────────────────────────
         case 2:
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
 
@@ -203,23 +224,26 @@ void runInteractiveMenu() {
 
             std::cout << "\n[Submissions (" << submissions.size() << ")]\n";
             for (const auto& s : submissions)
-                std::cout << "  ID=" << s.id << "  primary=" << s.primaryDomain
-                          << "  secondary=" << (s.secondaryDomain > 0 ? std::to_string(s.secondaryDomain) : "none")
+                std::cout << "  ID=" << s.id
+                          << "  primary=" << s.primaryDomain
+                          << "  secondary=" << (s.secondaryDomain > 0
+                                                ? std::to_string(s.secondaryDomain) : "none")
                           << "  \"" << s.title << "\"\n";
 
             std::cout << "\n[Reviewers (" << reviewers.size() << ")]\n";
             for (const auto& r : reviewers)
-                std::cout << "  ID=" << r.id << "  primary=" << r.primaryExpertise
-                          << "  secondary=" << (r.secondaryExpertise > 0 ? std::to_string(r.secondaryExpertise) : "none")
+                std::cout << "  ID=" << r.id
+                          << "  primary=" << r.primaryExpertise
+                          << "  secondary=" << (r.secondaryExpertise > 0
+                                                ? std::to_string(r.secondaryExpertise) : "none")
                           << "  " << r.name << "\n";
             break;
 
-        // ── Assignment only ───────────────────────────────────────────────
         case 3: {
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
 
-            std::cout << "\n--- Running Review Assignment (Max-Flow) ---\n";
-            std::cout << "Building network flow graph and running Edmonds-Karp...\n";
+            std::cout << "\n--- Running Review Assignment (Max-Flow) ---\n"
+                      << "Building network flow graph and running Edmonds-Karp...\n";
 
             std::vector<MissingReview> missing;
             auto assignments =
@@ -229,7 +253,6 @@ void runInteractiveMenu() {
             break;
         }
 
-        // ── Risk analysis only ────────────────────────────────────────────
         case 4: {
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
             if (params.riskAnalysis <= 0) {
@@ -241,7 +264,6 @@ void runInteractiveMenu() {
             break;
         }
 
-        // ── Full pipeline ──────────────────────────────────────────────────
         case 5:
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
             runPipeline(submissions, reviewers, params, params.outputFileName, true);
@@ -257,9 +279,17 @@ void runInteractiveMenu() {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Batch mode
-// ─────────────────────────────────────────────────────────────────────────────
+/**
+ * @brief Runs the tool in batch mode: load, process, write output, exit.
+ *
+ * The output filename from the CSV's Control section is used unless
+ * an override is supplied as a command-line argument.
+ *
+ * @complexity O(M × V²E) when risk analysis is enabled, O(V²E) otherwise.
+ *
+ * @param inputFile       Path to the input CSV file.
+ * @param outputOverride  If non-empty, overrides the output filename from the CSV.
+ */
 void runBatchMode(const std::string& inputFile, const std::string& outputOverride) {
     std::vector<Submission> submissions;
     std::vector<Reviewer>   reviewers;
@@ -273,8 +303,6 @@ void runBatchMode(const std::string& inputFile, const std::string& outputOverrid
     std::cout << "Loaded " << submissions.size() << " submission(s), "
               << reviewers.size() << " reviewer(s).\n";
 
-    // Command-line output filename overrides the one in the CSV
     std::string outFile = outputOverride.empty() ? params.outputFileName : outputOverride;
-
-    runPipeline(submissions, reviewers, params, outFile, /*verbose=*/true);
+    runPipeline(submissions, reviewers, params, outFile, true);
 }

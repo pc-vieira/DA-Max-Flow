@@ -6,36 +6,32 @@
 #include <queue>
 #include <limits>
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  buildFlowGraph
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
  * @brief Constructs the flow network for the review assignment problem.
  *
  * Node layout:
- *   0            → source
- *   1 .. N       → submission nodes  (submission index i  → node i+1)
- *   N+1 .. N+M   → reviewer nodes    (reviewer index j   → node N+j+1)
- *   N+M+1        → sink
+ *   0          → source
+ *   1 .. N     → submission nodes  (index i → node i+1)
+ *   N+1 .. N+M → reviewer nodes    (index j → node N+j+1)
+ *   N+M+1      → sink
  *
  * Edges:
- *   source → sub_i          capacity = MinReviewsPerSubmission
- *   sub_i  → rev_j          capacity = 1   (domain match; see mode rules below)
- *   rev_j  → sink           capacity = MaxReviewsPerReviewer
+ *   source → sub_i   capacity = MinReviewsPerSubmission
+ *   sub_i  → rev_j   capacity = 1  (only when domains match, see mode below)
+ *   rev_j  → sink    capacity = MaxReviewsPerReviewer
  *
  * Domain matching by GenerateAssignments mode:
- *   1 → sub.primary   == rev.primary
+ *   1 → sub.primary == rev.primary
  *   2 → (sub.primary OR sub.secondary) == rev.primary
  *   3 → (sub.primary OR sub.secondary) == (rev.primary OR rev.secondary)
  *
- * @complexity O(N × M) to build.
+ * @complexity O(N × M).
  */
 Graph<int>* AssignmentSolver::buildFlowGraph(
-    const std::vector<Submission>&    subs,
-    const std::vector<Reviewer>&      revs,
-    const Parameters&                 params,
-    const std::set<int>&              excluded,
+    const std::vector<Submission>&     subs,
+    const std::vector<Reviewer>&       revs,
+    const Parameters&                  params,
+    const std::set<int>&               excluded,
     std::map<std::pair<int,int>, int>& matchMap)
 {
     int N    = (int)subs.size();
@@ -46,40 +42,33 @@ Graph<int>* AssignmentSolver::buildFlowGraph(
 
     auto* g = new Graph<int>();
 
-    // Add all nodes
     g->addVertex(src);
     for (int i = 0; i < N; i++) g->addVertex(subNode(i));
     for (int j = 0; j < M; j++) g->addVertex(revNode(j, N));
     g->addVertex(snk);
 
-    // Source → submissions
     for (int i = 0; i < N; i++)
         g->addEdge(src, subNode(i), params.minReviewsPerSubmission);
 
-    // Submissions → reviewers  (domain-based matching)
     for (int i = 0; i < N; i++) {
         for (int j = 0; j < M; j++) {
             if (excluded.count(revs[j].id)) continue;
 
             int matchDom = -1;
 
-            // Primary sub domain vs primary reviewer expertise (all modes)
             if (subs[i].primaryDomain == revs[j].primaryExpertise)
                 matchDom = subs[i].primaryDomain;
 
-            // Secondary sub domain vs primary reviewer expertise (modes 2 and 3)
             if (matchDom < 0 && mode >= 2
                     && subs[i].secondaryDomain > 0
                     && subs[i].secondaryDomain == revs[j].primaryExpertise)
                 matchDom = subs[i].secondaryDomain;
 
-            // Primary sub domain vs secondary reviewer expertise (mode 3 only)
             if (matchDom < 0 && mode >= 3
                     && revs[j].secondaryExpertise > 0
                     && subs[i].primaryDomain == revs[j].secondaryExpertise)
                 matchDom = subs[i].primaryDomain;
 
-            // Secondary sub vs secondary reviewer (mode 3 only)
             if (matchDom < 0 && mode >= 3
                     && subs[i].secondaryDomain > 0
                     && revs[j].secondaryExpertise > 0
@@ -95,7 +84,6 @@ Graph<int>* AssignmentSolver::buildFlowGraph(
         }
     }
 
-    // Reviewers → sink
     for (int j = 0; j < M; j++) {
         if (!excluded.count(revs[j].id))
             g->addEdge(revNode(j, N), snk, params.maxReviewsPerReviewer);
@@ -104,26 +92,18 @@ Graph<int>* AssignmentSolver::buildFlowGraph(
     return g;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  Edmonds-Karp components
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
- * @brief BFS over the residual graph.  For each forward edge (u→v) the
- *        residual capacity is  weight − flow.  For each backward edge the
- *        residual capacity is the current flow on that edge.
+ * @brief BFS over the residual graph to find a shortest augmenting path.
  *
- *        The path is stored by writing the traversed Edge* into each
- *        vertex's `path` field.  augmentFlow/minResidualAlongPath use
- *        e->getDest()==v to distinguish forward vs backward traversal.
+ * Forward edges have residual capacity weight − flow.
+ * Backward edges have residual capacity equal to their current flow.
+ * The path is recorded in each vertex's `path` field; getDest()==v
+ * distinguishes forward from backward traversal in the trace-back functions.
  *
  * @complexity O(V + E).
  */
-bool AssignmentSolver::bfsAugmentingPath(Graph<int>* g,
-                                          Vertex<int>* s,
-                                          Vertex<int>* t)
+bool AssignmentSolver::bfsAugmentingPath(Graph<int>* g, Vertex<int>* s, Vertex<int>* t)
 {
-    // Reset state
     for (auto v : g->getVertexSet()) {
         v->setVisited(false);
         v->setPath(nullptr);
@@ -136,7 +116,6 @@ bool AssignmentSolver::bfsAugmentingPath(Graph<int>* g,
     while (!q.empty() && !t->isVisited()) {
         auto v = q.front(); q.pop();
 
-        // Forward edges: residual = weight - flow
         for (auto e : v->getAdj()) {
             auto u = e->getDest();
             if (!u->isVisited() && (e->getWeight() - e->getFlow()) > 1e-9) {
@@ -146,7 +125,6 @@ bool AssignmentSolver::bfsAugmentingPath(Graph<int>* g,
             }
         }
 
-        // Backward (reverse) edges: residual = flow already pushed
         for (auto e : v->getIncoming()) {
             auto u = e->getOrig();
             if (!u->isVisited() && e->getFlow() > 1e-9) {
@@ -161,7 +139,7 @@ bool AssignmentSolver::bfsAugmentingPath(Graph<int>* g,
 }
 
 /**
- * @brief Traces the path from t back to s and returns the bottleneck residual.
+ * @brief Traces the augmenting path from t to s and returns the bottleneck residual capacity.
  * @complexity O(V).
  */
 double AssignmentSolver::minResidualAlongPath(Vertex<int>* s, Vertex<int>* t)
@@ -172,8 +150,8 @@ double AssignmentSolver::minResidualAlongPath(Vertex<int>* s, Vertex<int>* t)
     while (v != s) {
         auto e = v->getPath();
         double r = (e->getDest() == v)
-                   ? (e->getWeight() - e->getFlow())   // forward
-                   : e->getFlow();                      // backward
+                   ? (e->getWeight() - e->getFlow())
+                   : e->getFlow();
         if (r < f) f = r;
         v = (e->getDest() == v) ? e->getOrig() : e->getDest();
     }
@@ -181,7 +159,7 @@ double AssignmentSolver::minResidualAlongPath(Vertex<int>* s, Vertex<int>* t)
 }
 
 /**
- * @brief Pushes f units of flow along the path encoded in `path` pointers.
+ * @brief Pushes f units of flow along the augmenting path recorded in `path` pointers.
  * @complexity O(V).
  */
 void AssignmentSolver::augmentFlow(Vertex<int>* s, Vertex<int>* t, double f)
@@ -190,21 +168,22 @@ void AssignmentSolver::augmentFlow(Vertex<int>* s, Vertex<int>* t, double f)
     while (v != s) {
         auto e = v->getPath();
         if (e->getDest() == v) {
-            e->setFlow(e->getFlow() + f);   // forward edge
+            e->setFlow(e->getFlow() + f);
             v = e->getOrig();
         } else {
-            e->setFlow(e->getFlow() - f);   // backward edge
+            e->setFlow(e->getFlow() - f);
             v = e->getDest();
         }
     }
 }
 
 /**
- * @brief Full Edmonds-Karp: repeatedly find shortest augmenting paths (BFS)
- *        until no augmenting path exists.
+ * @brief Runs Edmonds-Karp (BFS-based max-flow) on g from source to sink.
+ *
+ * Repeatedly finds shortest augmenting paths until none remain.
  *
  * @complexity O(V × E²) worst case.
- *             For this graph: V = N + M + 2,  E = N + N×M + M (sparse).
+ *             For this graph: V = N+M+2, E = N + N×M + M.
  */
 void AssignmentSolver::edmondsKarp(Graph<int>* g, int source, int sink)
 {
@@ -218,18 +197,12 @@ void AssignmentSolver::edmondsKarp(Graph<int>* g, int source, int sink)
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  generateAssignments
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
  * @brief Builds the flow graph, runs Edmonds-Karp, and extracts assignments.
  *
- * After the algorithm, a submission-reviewer pair (i, j) is assigned iff
- * the edge subNode(i) → revNode(j, N) carries flow == 1.
- *
- * If total flow < N × MinReviewsPerSubmission the assignment is incomplete;
- * the `missing` vector describes the deficit per submission.
+ * A pair (i, j) is assigned iff the edge subNode(i)→revNode(j,N) carries flow == 1.
+ * If the achieved flow is below N × MinReviewsPerSubmission, the `missing` vector
+ * describes the per-submission deficit.
  *
  * @complexity O(V²E) dominated by Edmonds-Karp.
  */
@@ -253,17 +226,17 @@ std::vector<Assignment> AssignmentSolver::generateAssignments(
     std::vector<Assignment> assignments;
 
     for (int i = 0; i < N; i++) {
-        int sn = subNode(i);
-        auto* v = g->findVertex(sn);
+        int sn    = subNode(i);
+        auto* v   = g->findVertex(sn);
         if (!v) continue;
 
         int assigned = 0;
         for (auto e : v->getAdj()) {
-            if (e->getFlow() < 0.5) continue;   // flow is 0 or 1
+            if (e->getFlow() < 0.5) continue;
 
             int rn = e->getDest()->getInfo();
-            int j  = rn - N - 1;                // reviewer index
-            if (j < 0 || j >= M) continue;      // skip edge to sink (shouldn't happen)
+            int j  = rn - N - 1;
+            if (j < 0 || j >= M) continue;
 
             Assignment a;
             a.submissionId = subs[i].id;
@@ -286,7 +259,6 @@ std::vector<Assignment> AssignmentSolver::generateAssignments(
 
     delete g;
 
-    // Sort by submissionId, then reviewerId
     std::sort(assignments.begin(), assignments.end(),
         [](const Assignment& a, const Assignment& b) {
             if (a.submissionId != b.submissionId)
@@ -302,24 +274,17 @@ std::vector<Assignment> AssignmentSolver::generateAssignments(
     return assignments;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  riskAnalysis
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
- * @brief For k=1: iterates over every reviewer, excludes them one at a time,
- *        re-runs the assignment, and flags reviewers whose removal causes
- *        at least one submission to fall below MinReviewsPerSubmission.
+ * @brief Finds reviewers whose removal makes a full assignment impossible.
  *
- *        For k>1 (outline only, not fully implemented):
- *          - Iterate over all C(M, k) subsets of reviewers.
- *          - For each subset, rebuild the graph excluding those reviewers,
- *            run Edmonds-Karp, and check feasibility.
- *          - Alternatively, combine min-cut analysis with ILP or greedy
- *            heuristics to avoid exponential enumeration.
- *          - Complexity: O(C(M,k) × V²E) in the brute-force case.
+ * For k=1: excludes each reviewer in turn and re-runs max-flow.
+ * @complexity O(M × V²E).
  *
- * @complexity (k=1) O(M × V²E).
+ * For k>1 (outline, not implemented):
+ * Iterate over all C(M,k) subsets, rebuild the graph for each, run Edmonds-Karp,
+ * and test feasibility. Alternatively, combine min-cut analysis with ILP or greedy
+ * heuristics to avoid full enumeration.
+ * @complexity O(C(M,k) × V²E) brute-force.
  */
 std::vector<int> AssignmentSolver::riskAnalysis(
     const std::vector<Submission>& subs,
@@ -331,76 +296,59 @@ std::vector<int> AssignmentSolver::riskAnalysis(
 
     if (k == 1) {
         for (const auto& rev : revs) {
-            std::set<int>            excluded = {rev.id};
+            std::set<int>          excluded = {rev.id};
             std::vector<MissingReview> missing;
-            auto assignments = generateAssignments(subs, revs, params, missing, excluded);
+            generateAssignments(subs, revs, params, missing, excluded);
 
-            // Risky if any submission is under-reviewed
-            if (!missing.empty()) {
+            if (!missing.empty())
                 risky.push_back(rev.id);
-            }
         }
     }
-    // k > 1: not fully implemented (see complexity outline above)
 
     std::sort(risky.begin(), risky.end());
     return risky;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
-//  writeOutput
-// ─────────────────────────────────────────────────────────────────────────────
-
 /**
- * @brief Writes the full output (assignments or missing-review report, plus
- *        optional risk analysis) to filename.
+ * @brief Writes assignment results and risk analysis to a CSV file.
  *
- * Output sections (order immaterial per spec, here we write assignments first):
+ * The assignment section is always written when GenerateAssignments > 0,
+ * even if the assignment is incomplete. If incomplete, a missing-review
+ * section is appended after the totals.
  *
- *   If assignment succeeded:
- *     #SubmissionId,ReviewerId,Match
- *     ...
- *     #ReviewerId,SubmissionId,Match
- *     ...
- *     #Total: N
- *
- *   If assignment failed:
- *     #SubmissionId,Domain,MissingReviews
- *     ...
- *
- *   If risk analysis enabled:
- *     #Risk Analysis: K
- *     id1, id2, ...
+ * Output format:
+ * @code
+ * #SubmissionId,ReviewerId,Match
+ * ...
+ * #ReviewerId,SubmissionId,Match
+ * ...
+ * #Total: N
+ * [#SubmissionId,Domain,MissingReviews   ← only if incomplete]
+ * [#Risk Analysis: K                     ← only if RiskAnalysis > 0]
+ * @endcode
  */
 void AssignmentSolver::writeOutput(
-    const std::string&               filename,
-    const std::vector<Assignment>&   assignments,
+    const std::string&                filename,
+    const std::vector<Assignment>&    assignments,
     const std::vector<MissingReview>& missing,
-    const Parameters&                params,
-    const std::vector<int>&          riskyReviewers)
+    const Parameters&                 params,
+    const std::vector<int>&           riskyReviewers)
 {
-    // Fix 1: Ensure it saves in data/output/
-    // If the filename doesn't already have a path, we prepend the relative path
-    // assuming you are running the executable from the 'build' folder.
     std::string outPath = filename;
-    if (outPath.find("/") == std::string::npos && outPath.find("\\") == std::string::npos) {
+    if (outPath.find('/') == std::string::npos && outPath.find('\\') == std::string::npos)
         outPath = "../data/output/" + filename;
-    }
 
     std::ofstream out(outPath);
     if (!out.is_open()) {
         std::cerr << "ERROR: Cannot open output file '" << outPath << "'\n";
-        std::cerr << "Make sure the 'data/output' directory actually exists!\n";
         return;
     }
 
     if (params.generateAssignments > 0) {
-        // Fix 2: Always print the assignments that were successfully made
         out << "#SubmissionId,ReviewerId,Match\n";
         for (const auto& a : assignments)
             out << a.submissionId << ", " << a.reviewerId << ", " << a.matchDomain << "\n";
 
-        // By reviewer (re-sort)
         std::vector<Assignment> byReviewer = assignments;
         std::sort(byReviewer.begin(), byReviewer.end(),
             [](const Assignment& a, const Assignment& b) {
@@ -414,7 +362,6 @@ void AssignmentSolver::writeOutput(
 
         out << "#Total: " << assignments.size() << "\n";
 
-        // Print the missing reviews section only if there's a deficit
         if (!missing.empty()) {
             out << "#SubmissionId,Domain,MissingReviews\n";
             for (const auto& mr : missing)
@@ -422,7 +369,6 @@ void AssignmentSolver::writeOutput(
         }
     }
 
-    // ── Risk analysis section ──────────────────────────────────────────────
     if (params.riskAnalysis > 0) {
         out << "#Risk Analysis: " << params.riskAnalysis << "\n";
         for (size_t i = 0; i < riskyReviewers.size(); i++) {
