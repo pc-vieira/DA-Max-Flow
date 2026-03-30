@@ -1,9 +1,7 @@
 cmake-build-*/
+build/
 .idea/
-CMakeCache.txt
-CMakeFiles/
-Makefile
-cmake_install.cmake
+data/output/*.csv
 
 *.o
 *.out

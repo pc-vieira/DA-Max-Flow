@@ -1,22 +1,30 @@
 INSTRUCTIONS
 
+Compile / Build:
+
+- Go to the root folder (DA-Max-Flow)
+- Run 'mkdir build' and 'cd build'
+- Run 'cmake ..'
+- Run 'make'
+
+
 
 For Interactive Menu:
 
-- Load CMake Project
-- Select DA_Max_Flow
-- Run
+- Enter the build folder
+- Run './DA_Max_Flow'
+- For loading, enter paths like this: ../data/input/dataset1.csv
 
 
 
 For Batch Mode:
 
-- Open terminal
-- Enter cmake-build-debug
-- Run 'for file in ../data/input/*.csv; do filename=$(basename "$file"); ./DA_Max_Flow -b "$file" "output_${filename}"; done'
+- Enter the scripts folder
+- Run 'bash bash.sh'
 
 
 
 To Check Results:
 
+- Enter the scripts folder
 - Run 'bash check.sh'
