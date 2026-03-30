@@ -181,37 +181,62 @@ void AssignmentSolver::augmentFlow(Vertex<int>* s, Vertex<int>* t, double f)
  * @brief Runs Edmonds-Karp (BFS-based max-flow) on g from source to sink.
  *
  * Repeatedly finds shortest augmenting paths until none remain.
+ * Prints the augmenting paths if verbose mode is enabled.
  *
  * @complexity O(V × E²) worst case.
- *             For this graph: V = N+M+2, E = N + N×M + M.
  */
-void AssignmentSolver::edmondsKarp(Graph<int>* g, int source, int sink)
+void AssignmentSolver::edmondsKarp(Graph<int>* g, int source, int sink,
+                                   const std::vector<Submission>& subs,
+                                   const std::vector<Reviewer>& revs,
+                                   bool verbose)
 {
     auto s = g->findVertex(source);
     auto t = g->findVertex(sink);
     if (!s || !t || s == t) return;
 
+    int N = (int)subs.size();
+
     while (bfsAugmentingPath(g, s, t)) {
         double r = minResidualAlongPath(s, t);
+
+        if (verbose) {
+            std::vector<int> pathNodes;
+            auto v = t;
+            while (v != s) {
+                pathNodes.push_back(v->getInfo());
+                auto e = v->getPath();
+                v = (e->getDest() == v) ? e->getOrig() : e->getDest();
+            }
+            pathNodes.push_back(s->getInfo());
+            std::reverse(pathNodes.begin(), pathNodes.end());
+
+            std::cout << "  [Flow Path] Capacity: " << r << " | ";
+            for (size_t i = 0; i < pathNodes.size(); ++i) {
+                int id = pathNodes[i];
+                if (id == source) std::cout << "Source";
+                else if (id == sink) std::cout << "Sink";
+                else if (id >= 1 && id <= N) std::cout << "Sub " << subs[id - 1].id;
+                else std::cout << "Rev " << revs[id - N - 1].id;
+
+                if (i + 1 < pathNodes.size()) std::cout << " -> ";
+            }
+            std::cout << "\n";
+        }
+
         augmentFlow(s, t, r);
     }
 }
 
 /**
  * @brief Builds the flow graph, runs Edmonds-Karp, and extracts assignments.
- *
- * A pair (i, j) is assigned iff the edge subNode(i)→revNode(j,N) carries flow == 1.
- * If the achieved flow is below N × MinReviewsPerSubmission, the `missing` vector
- * describes the per-submission deficit.
- *
- * @complexity O(V²E) dominated by Edmonds-Karp.
  */
 std::vector<Assignment> AssignmentSolver::generateAssignments(
     const std::vector<Submission>&  subs,
     const std::vector<Reviewer>&    revs,
     const Parameters&               params,
     std::vector<MissingReview>&     missing,
-    const std::set<int>&            excluded)
+    const std::set<int>&            excluded,
+    bool                            verbose)
 {
     missing.clear();
 
@@ -221,7 +246,7 @@ std::vector<Assignment> AssignmentSolver::generateAssignments(
     std::map<std::pair<int,int>, int> matchMap;
     Graph<int>* g = buildFlowGraph(subs, revs, params, excluded, matchMap);
 
-    edmondsKarp(g, sourceId(), sinkId(N, M));
+    edmondsKarp(g, sourceId(), sinkId(N, M), subs, revs, verbose);
 
     std::vector<Assignment> assignments;
 
@@ -276,15 +301,6 @@ std::vector<Assignment> AssignmentSolver::generateAssignments(
 
 /**
  * @brief Finds reviewers whose removal makes a full assignment impossible.
- *
- * For k=1: excludes each reviewer in turn and re-runs max-flow.
- * @complexity O(M × V²E).
- *
- * For k>1 (outline, not implemented):
- * Iterate over all C(M,k) subsets, rebuild the graph for each, run Edmonds-Karp,
- * and test feasibility. Alternatively, combine min-cut analysis with ILP or greedy
- * heuristics to avoid full enumeration.
- * @complexity O(C(M,k) × V²E) brute-force.
  */
 std::vector<int> AssignmentSolver::riskAnalysis(
     const std::vector<Submission>& subs,
@@ -298,7 +314,8 @@ std::vector<int> AssignmentSolver::riskAnalysis(
         for (const auto& rev : revs) {
             std::set<int>          excluded = {rev.id};
             std::vector<MissingReview> missing;
-            generateAssignments(subs, revs, params, missing, excluded);
+            // IMPORTANT: Pass false for verbose so it doesn't spam paths during risk analysis
+            generateAssignments(subs, revs, params, missing, excluded, false);
 
             if (!missing.empty())
                 risky.push_back(rev.id);

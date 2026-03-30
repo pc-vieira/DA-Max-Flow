@@ -112,8 +112,10 @@ static void runPipeline(
     }
 
     std::vector<MissingReview> missing;
+
+    // Pass the verbose flag down to trigger path printing
     std::vector<Assignment>    assignments =
-        AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
+        AssignmentSolver::generateAssignments(submissions, reviewers, params, missing, {}, verbose);
 
     if (verbose)
         printAssignmentsToTerminal(submissions, assignments, missing);

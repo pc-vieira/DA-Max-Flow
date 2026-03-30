@@ -59,13 +59,7 @@ public:
      *
      * @complexity O(V²E) dominated by Edmonds-Karp; V = N+M+2, E = N + N×M + M.
      */
-    static std::vector<Assignment> generateAssignments(
-        const std::vector<Submission>& submissions,
-        const std::vector<Reviewer>&   reviewers,
-        const Parameters&              params,
-        std::vector<MissingReview>&    missing,
-        const std::set<int>&           excluded = {}
-    );
+    static std::vector<Assignment> generateAssignments(const std::vector<Submission>& subs, const std::vector<Reviewer>& revs, const Parameters& params, std::vector<MissingReview>& missing, const std::set<int>& excluded = {}, bool verbose = false);
 
     /**
      * @brief Risk analysis: finds reviewers whose removal makes the assignment infeasible.
@@ -101,7 +95,7 @@ public:
     // ── Edmonds-Karp sub-routines (public for Doxygen documentation) ──────
 
     /** @brief Full Edmonds-Karp loop. @complexity O(V×E²). */
-    static void   edmondsKarp(Graph<int>* g, int source, int sink);
+    static void edmondsKarp(Graph<int>* g, int source, int sink, const std::vector<Submission>& subs, const std::vector<Reviewer>& revs, bool verbose = false);
 
     /** @brief BFS to find a shortest augmenting path. @complexity O(V+E). */
     static bool   bfsAugmentingPath(Graph<int>* g, Vertex<int>* s, Vertex<int>* t);
