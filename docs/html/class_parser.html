@@ -97,7 +97,7 @@ $(function(){initNavTree('class_parser.html','','class_parser-members'); });
 <tr class="heading"><td colspan="2"><h2 id="header-pub-static-methods" class="groupheader"><a id="pub-static-methods" name="pub-static-methods"></a>
 Static Public Member Functions</h2></td></tr>
 <tr class="memitem:a7e8a8bc8a11129869ef01afd5aad7264" id="r_a7e8a8bc8a11129869ef01afd5aad7264"><td class="memItemLeft">static bool&#160;</td><td class="memItemRight"><a class="el" href="#a7e8a8bc8a11129869ef01afd5aad7264">parseFile</a> (const std::string &amp;filename, std::vector&lt; <a class="el" href="struct_submission.html">Submission</a> &gt; &amp;submissions, std::vector&lt; <a class="el" href="struct_reviewer.html">Reviewer</a> &gt; &amp;reviewers, <a class="el" href="struct_parameters.html">Parameters</a> &amp;params)</td></tr>
-<tr class="memdesc:a7e8a8bc8a11129869ef01afd5aad7264"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parses a structured CSV input file into submissions, reviewers, and parameters.  <br /></td></tr>
+<tr class="memdesc:a7e8a8bc8a11129869ef01afd5aad7264"><td class="mdescLeft">&#160;</td><td class="mdescRight">Parses a structured CSV input file into submissions, reviewers, and parameters, then validates the result for consistency.  <br /></td></tr>
 </table>
 <a name="doc-func-members" id="doc-func-members"></a><h2 id="header-doc-func-members" class="groupheader">Member Function Documentation</h2>
 <a id="a7e8a8bc8a11129869ef01afd5aad7264" name="a7e8a8bc8a11129869ef01afd5aad7264"></a>
@@ -137,14 +137,20 @@ Static Public Member Functions</h2></td></tr>
 </table>
 </div><div class="memdoc">
 
-<p>Parses a structured CSV input file into submissions, reviewers, and parameters. </p>
+<p>Parses a structured CSV input file into submissions, reviewers, and parameters, then validates the result for consistency. </p>
 <p>The file is divided into four sections delimited by #-prefixed headers: #Submissions, #Reviewers, <a class="el" href="struct_parameters.html">Parameters</a>, and #Control. Within each section, fields are comma-separated and anything after a # on a data line is treated as a comment and ignored.</p>
 <p>Fields parsed per section:</p><ul>
 <li>Submissions: id, title, authors, email, primaryDomain, [secondaryDomain]</li>
 <li>Reviewers: id, name, email, primaryExpertise, [secondaryExpertise]</li>
-<li><a class="el" href="struct_parameters.html">Parameters</a> / Control: key-value pairs for MinReviewsPerSubmission, MaxReviewsPerReviewer, GenerateAssignments, RiskAnalysis, OutputFileName. Other keys (e.g. PrimaryReviewerExpertise) are silently ignored.</li>
+<li><a class="el" href="struct_parameters.html">Parameters</a> / Control: MinReviewsPerSubmission, MaxReviewsPerReviewer, GenerateAssignments, RiskAnalysis, OutputFileName. Other keys are ignored.</li>
 </ul>
-<p>@complexity O(L) where L is the number of lines in the file.</p>
+<p>Validation checks (all errors are reported before returning):</p><ul>
+<li>Duplicate submission IDs</li>
+<li>Duplicate reviewer IDs</li>
+<li>At least one submission and one reviewer must be present</li>
+<li>MinReviewsPerSubmission and MaxReviewsPerReviewer must be greater than 0</li>
+</ul>
+<p>@complexity O(L + N log N + M log M) where L is the number of lines in the file, N is the number of submissions, and M is the number of reviewers.</p>
 <dl class="params"><dt>Parameters</dt><dd>
   <table class="params">
     <tr><td class="paramname">filename</td><td>Path to the input CSV file. </td></tr>
@@ -154,7 +160,7 @@ Static Public Member Functions</h2></td></tr>
   </table>
   </dd>
 </dl>
-<dl class="section return"><dt>Returns</dt><dd>true if the file was opened and parsed successfully, false otherwise. </dd></dl>
+<dl class="section return"><dt>Returns</dt><dd>true if the file was parsed and validated successfully, false otherwise. </dd></dl>
 
 </div>
 </div>
