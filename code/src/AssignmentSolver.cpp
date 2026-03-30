@@ -379,37 +379,43 @@ void AssignmentSolver::writeOutput(
     const Parameters&                params,
     const std::vector<int>&          riskyReviewers)
 {
-    std::ofstream out(filename);
+    // Fix 1: Ensure it saves in data/output/
+    // If the filename doesn't already have a path, we prepend the relative path
+    // assuming you are running the executable from the 'build' folder.
+    std::string outPath = filename;
+    if (outPath.find("/") == std::string::npos && outPath.find("\\") == std::string::npos) {
+        outPath = "../data/output/" + filename;
+    }
+
+    std::ofstream out(outPath);
     if (!out.is_open()) {
-        std::cerr << "ERROR: Cannot open output file '" << filename << "'\n";
+        std::cerr << "ERROR: Cannot open output file '" << outPath << "'\n";
+        std::cerr << "Make sure the 'data/output' directory actually exists!\n";
         return;
     }
 
     if (params.generateAssignments > 0) {
-        if (missing.empty()) {
-            // ── Successful assignment ──────────────────────────────────────
+        // Fix 2: Always print the assignments that were successfully made
+        out << "#SubmissionId,ReviewerId,Match\n";
+        for (const auto& a : assignments)
+            out << a.submissionId << ", " << a.reviewerId << ", " << a.matchDomain << "\n";
 
-            // By submission
-            out << "#SubmissionId,ReviewerId,Match\n";
-            for (const auto& a : assignments)
-                out << a.submissionId << ", " << a.reviewerId << ", " << a.matchDomain << "\n";
+        // By reviewer (re-sort)
+        std::vector<Assignment> byReviewer = assignments;
+        std::sort(byReviewer.begin(), byReviewer.end(),
+            [](const Assignment& a, const Assignment& b) {
+                if (a.reviewerId != b.reviewerId) return a.reviewerId < b.reviewerId;
+                return a.submissionId < b.submissionId;
+            });
 
-            // By reviewer (re-sort)
-            std::vector<Assignment> byReviewer = assignments;
-            std::sort(byReviewer.begin(), byReviewer.end(),
-                [](const Assignment& a, const Assignment& b) {
-                    if (a.reviewerId != b.reviewerId) return a.reviewerId < b.reviewerId;
-                    return a.submissionId < b.submissionId;
-                });
+        out << "#ReviewerId,SubmissionId,Match\n";
+        for (const auto& a : byReviewer)
+            out << a.reviewerId << ", " << a.submissionId << ", " << a.matchDomain << "\n";
 
-            out << "#ReviewerId,SubmissionId,Match\n";
-            for (const auto& a : byReviewer)
-                out << a.reviewerId << ", " << a.submissionId << ", " << a.matchDomain << "\n";
+        out << "#Total: " << assignments.size() << "\n";
 
-            out << "#Total: " << assignments.size() << "\n";
-
-        } else {
-            // ── Failed assignment ──────────────────────────────────────────
+        // Print the missing reviews section only if there's a deficit
+        if (!missing.empty()) {
             out << "#SubmissionId,Domain,MissingReviews\n";
             for (const auto& mr : missing)
                 out << mr.submissionId << ", " << mr.domain << ", " << mr.count << "\n";
@@ -427,5 +433,5 @@ void AssignmentSolver::writeOutput(
     }
 
     out.close();
-    std::cout << "Output written to '" << filename << "'\n";
+    std::cout << "Output written to '" << outPath << "'\n";
 }

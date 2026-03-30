@@ -2,18 +2,82 @@
 #include <string>
 #include <cstring>
 #include <vector>
-#include <algorithm>
+#include <map>
 
-#include "../include/Graph.h"
-#include "../include/DataTypes.h"
-#include "../include/Parser.h"
-#include "../include/AssignmentSolver.h"
+#include "DataTypes.h"
+#include "Parser.h"
+#include "AssignmentSolver.h"
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Forward declarations
 // ─────────────────────────────────────────────────────────────────────────────
 void runInteractiveMenu();
 void runBatchMode(const std::string& inputFile, const std::string& outputOverride);
+
+static void printAssignmentsToTerminal(
+    const std::vector<Submission>&  submissions,
+    const std::vector<Assignment>&  assignments,
+    const std::vector<MissingReview>& missing)
+{
+    // Index assignments by submissionId for fast lookup
+    std::map<int, std::vector<const Assignment*>> bySubmission;
+    for (const auto& a : assignments)
+        bySubmission[a.submissionId].push_back(&a);
+
+    // Build a title lookup from the submissions list
+    std::map<int, std::string> titleOf;
+    for (const auto& s : submissions)
+        titleOf[s.id] = s.title;
+
+    std::cout << "\n=== Final Review Assignments ===\n";
+
+    int totalAssignments = 0;
+
+    for (const auto& sub : submissions) {
+        std::cout << "Submission " << sub.id
+                  << " ('" << sub.title << "') assigned to:\n";
+
+        auto it = bySubmission.find(sub.id);
+        if (it == bySubmission.end() || it->second.empty()) {
+            std::cout << "  -> [WARNING: No reviewers assigned!]\n";
+        } else {
+            for (const auto* a : it->second) {
+                std::cout << "  -> Reviewer " << a->reviewerId
+                          << "  (domain " << a->matchDomain << ")\n";
+                totalAssignments++;
+            }
+        }
+    }
+
+    std::cout << "\nTotal reviews assigned across all papers: "
+              << totalAssignments << "\n";
+
+    // If the assignment was incomplete, also list what is still missing
+    if (!missing.empty()) {
+        std::cout << "\n[WARNING] Assignment INCOMPLETE — missing reviews:\n";
+        for (const auto& mr : missing)
+            std::cout << "  Submission " << mr.submissionId
+                      << "  domain " << mr.domain
+                      << "  still needs " << mr.count << " reviewer(s)\n";
+    }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+//  printRiskToTerminal
+// ─────────────────────────────────────────────────────────────────────────────
+static void printRiskToTerminal(const std::vector<int>& risky, int k)
+{
+    std::cout << "\n=== Risk Analysis (k=" << k << ") ===\n";
+    if (risky.empty()) {
+        std::cout << "No risky reviewers found — the assignment tolerates any "
+                  << k << " reviewer absence(s).\n";
+    } else {
+        std::cout << "The following reviewer(s) are critical "
+                  << "(their absence makes a full assignment impossible):\n";
+        for (int id : risky)
+            std::cout << "  -> Reviewer " << id << "\n";
+    }
+}
 
 // ─────────────────────────────────────────────────────────────────────────────
 //  Helper: run the full pipeline on already-loaded data
@@ -31,52 +95,28 @@ static void runPipeline(
     }
 
     // ── Step 1: generate assignments ──────────────────────────────────────
-    std::vector<MissingReview>  missing;
-    std::vector<Assignment>     assignments =
+    std::vector<MissingReview> missing;
+    std::vector<Assignment>    assignments =
         AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
 
-    if (verbose) {
-        if (missing.empty()) {
-            std::cout << "Assignment successful: " << assignments.size()
-                      << " review(s) assigned.\n";
-        } else {
-            std::cout << "Assignment INCOMPLETE — "
-                      << missing.size() << " submission(s) under-reviewed:\n";
-            for (const auto& mr : missing)
-                std::cout << "  SubmissionId=" << mr.submissionId
-                          << "  domain=" << mr.domain
-                          << "  missing=" << mr.count << "\n";
-        }
-    }
+    if (verbose)
+        printAssignmentsToTerminal(submissions, assignments, missing);
 
     // ── Step 2: risk analysis ─────────────────────────────────────────────
     std::vector<int> risky;
     if (params.riskAnalysis == 1) {
         risky = AssignmentSolver::riskAnalysis(submissions, reviewers, params, 1);
-        if (verbose) {
-            if (risky.empty())
-                std::cout << "Risk analysis (k=1): no risky reviewers found.\n";
-            else {
-                std::cout << "Risk analysis (k=1): " << risky.size()
-                          << " risky reviewer(s): ";
-                for (size_t i = 0; i < risky.size(); i++) {
-                    if (i) std::cout << ", ";
-                    std::cout << risky[i];
-                }
-                std::cout << "\n";
-            }
-        }
-    } else if (params.riskAnalysis > 1) {
-        // k > 1: outline only — not fully implemented
         if (verbose)
-            std::cout << "Risk analysis k=" << params.riskAnalysis
+            printRiskToTerminal(risky, 1);
+    } else if (params.riskAnalysis > 1) {
+        if (verbose)
+            std::cout << "\nRisk analysis k=" << params.riskAnalysis
                       << " is outlined but not yet fully implemented.\n";
     }
 
-    // ── Step 3: write output ──────────────────────────────────────────────
-    if (params.generateAssignments > 0 || params.riskAnalysis > 0) {
+    // ── Step 3: write output file ─────────────────────────────────────────
+    if (params.generateAssignments > 0 || params.riskAnalysis > 0)
         AssignmentSolver::writeOutput(outputFile, assignments, missing, params, risky);
-    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -178,23 +218,14 @@ void runInteractiveMenu() {
         case 3: {
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
 
+            std::cout << "\n--- Running Review Assignment (Max-Flow) ---\n";
+            std::cout << "Building network flow graph and running Edmonds-Karp...\n";
+
             std::vector<MissingReview> missing;
             auto assignments =
                 AssignmentSolver::generateAssignments(submissions, reviewers, params, missing);
 
-            if (missing.empty()) {
-                std::cout << "Assignment successful (" << assignments.size() << " reviews).\n";
-                for (const auto& a : assignments)
-                    std::cout << "  Sub " << a.submissionId
-                              << " → Rev " << a.reviewerId
-                              << "  (domain " << a.matchDomain << ")\n";
-            } else {
-                std::cout << "Assignment INCOMPLETE:\n";
-                for (const auto& mr : missing)
-                    std::cout << "  Sub " << mr.submissionId
-                              << " still needs " << mr.count
-                              << " reviewer(s) with domain " << mr.domain << "\n";
-            }
+            printAssignmentsToTerminal(submissions, assignments, missing);
             break;
         }
 
@@ -202,20 +233,11 @@ void runInteractiveMenu() {
         case 4: {
             if (!dataLoaded) { std::cout << "No data loaded yet.\n"; break; }
             if (params.riskAnalysis <= 0) {
-                std::cout << "RiskAnalysis parameter is 0 — nothing to do.\n"; break;
+                std::cout << "RiskAnalysis parameter is 0 in the loaded file.\n"; break;
             }
             auto risky = AssignmentSolver::riskAnalysis(
                 submissions, reviewers, params, params.riskAnalysis);
-            if (risky.empty())
-                std::cout << "No risky reviewers found for k=" << params.riskAnalysis << ".\n";
-            else {
-                std::cout << "Risky reviewers (k=" << params.riskAnalysis << "): ";
-                for (size_t i = 0; i < risky.size(); i++) {
-                    if (i) std::cout << ", ";
-                    std::cout << risky[i];
-                }
-                std::cout << "\n";
-            }
+            printRiskToTerminal(risky, params.riskAnalysis);
             break;
         }
 
