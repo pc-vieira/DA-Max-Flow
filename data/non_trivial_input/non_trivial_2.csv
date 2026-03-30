@@ -1,0 +1,28 @@
+#Submissions
+#Id, Title, Authors, E-mail, Primary, Secondary
+1, "Neural Architecture Search", Ana Costa, ana.costa@fe.up.pt, 1,
+2, "Zero-Knowledge Proofs", Bruno Lima, bruno.lima@fe.up.pt, 2,
+#
+
+#Reviewers
+#Id, Name, E-mail, Primary, Secondary
+1, Sofia Martins, smartins@fe.up.pt, 1,
+2, Tiago Ferreira, tferreira@fe.up.pt, 1,
+3, Rui Alves, ralves@fe.up.pt, 1,
+4, Clara Neves, cneves@fe.up.pt, 2,
+5, Pedro Gomes, pgomes@fe.up.pt, 2,
+6, Marta Sousa, msousa@fe.up.pt, 2,
+#
+
+#Parameters
+MinReviewsPerSubmission, 2
+MaxReviewsPerReviewer, 1
+PrimaryReviewerExpertise, 1
+SecondaryReviewerExpertise, 0
+PrimarySubmissionDomain, 1
+SecondarySubmissionDomain, 0
+
+#Control
+GenerateAssignments, 1
+RiskAnalysis, 2
+OutputFileName, "example_risk_k2_output.csv"

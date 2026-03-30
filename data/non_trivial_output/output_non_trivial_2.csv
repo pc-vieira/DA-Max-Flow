@@ -1,0 +1,13 @@
+#SubmissionId,ReviewerId,Match
+1, 1, 1
+1, 2, 1
+2, 4, 2
+2, 5, 2
+#ReviewerId,SubmissionId,Match
+1, 1, 1
+2, 1, 1
+4, 2, 2
+5, 2, 2
+#Total: 4
+#Risk Analysis: 2
+1, 2, 3, 4, 5, 6

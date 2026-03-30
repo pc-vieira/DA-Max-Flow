@@ -1,0 +1,19 @@
+# Análise da Solução Implementada
+
+O problema da atribuição de reviewers a submissions foi modelado como um problema de fluxo máximo (Max-Flow), permitindo representar um problema de alocação com restrições através de um grafo. A construção segue uma estrutura em camadas, composta por um source, um conjunto de vértices correspondentes às submissões, outro conjunto relativo aos reviewers e, por fim, um sink.
+
+As ligações no grafo foram definidas de forma a refletir diretamente as restrições do problema. As arestas entre o source e as submissões têm capacidade igual ao número mínimo de revisões exigidas por cada submissão, garantindo que cada uma recebe o número necessário de avaliações. As ligações entre submissões e reviewers têm capacidade unitária e só existem quando há compatibilidade de domínios. Por fim, as arestas entre reviewers e o sink têm capacidade igual ao número máximo de revisões que cada reviewer pode realizar. Assim, qualquer fluxo válido no grafo corresponde a uma solução válida do problema.
+
+Para resolver o problema foi utilizado o algoritmo de Edmonds-Karp, uma variante do método de Ford-Fulkerson baseada em breadth-first search (BFS). Este algoritmo encontra iterativamente caminhos disponíveis no grafo que permitem aumentar o fluxo total. Em cada iteração, é identificado um caminho entre o source e o sink, sendo depois calculado o valor máximo que pode ser enviado ao longo desse caminho sem violar as capacidades das arestas. O processo repete-se até não ser possível encontrar novos caminhos, momento em que o fluxo máximo é atingido.
+
+O grafo foi implementado com base em listas de adjacência, onde cada vértice mantém as suas ligações de saída. Cada aresta armazena o destino, a capacidade e o fluxo atual, bem como uma referência para a aresta inversa, necessária para permitir ajustes ao fluxo durante a execução do algoritmo. Esta estrutura permite uma implementação eficiente e clara do Edmonds-Karp.
+
+A leitura dos dados é feita através de um parser de ficheiros CSV organizados por secções. Cada secção é processada separadamente, convertendo os dados em estruturas internas como submissões, reviewers e parâmetros. Esta abordagem modular facilita a manutenção e separa claramente a lógica de input da lógica algorítmica.
+
+Após a execução do algoritmo, as atribuições são obtidas analisando as arestas entre submissões e reviewers que apresentam fluxo positivo. Estas representam as associações finais. Como as restrições estão incorporadas nas capacidades das arestas, a solução obtida respeita automaticamente todos os limites definidos. Quando não é possível satisfazer todas as submissões, o sistema identifica quais apresentam défice de revisões e quantifica essa falta.
+
+Em termos de complexidade, a construção do grafo tem custo O(N · M), sendo N o número de submissões e M o número de reviewers. O algoritmo de Edmonds-Karp domina o tempo de execução com complexidade O(V · E²). A análise de risco aumenta este custo, uma vez que implica múltiplas execuções do algoritmo.
+
+Uma das principais dificuldades encontradas foi a gestão correta das arestas inversas e a atualização dos valores de fluxo ao longo do algoritmo. Além disso, a implementação das regras de compatibilidade entre submissões e reviewers exigiu cuidado, devido aos diferentes modos de funcionamento.
+
+De forma geral, a solução desenvolvida é adequada ao problema proposto, sendo capaz de garantir todas as restrições através de um modelo baseado em grafos e de produzir resultados consistentes para diferentes configurações do sistema. Como melhoria futura, poderia ser explorada uma abordagem mais eficiente para a análise de risco, evitando a necessidade de recalcular o fluxo para cada reviewer.
